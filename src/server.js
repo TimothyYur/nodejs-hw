@@ -2,67 +2,78 @@
 import express from 'express';
 import cors from 'cors';
 import pino from 'pino-http';
+import { pathToFileURL } from 'node:url';
 import 'dotenv/config';
 
-const app = express();
-const PORT = process.env.PORT ?? 3000;
+export const app = express();
+const PORT = Number(process.env.PORT) || 3000;
 
-
+app.use(cors());
 app.use(express.json());
-app.use(cors()); // Дозволяє запити з будь-яких джерел
 app.use(
   pino({
-    level: 'info',
-    transport: {
-      target: 'pino-pretty',
-      options: {
-        colorize: true,
-        translateTime: 'HH:MM:ss',
-        ignore: 'pid,hostname',
-        messageFormat:
-          '{req.method} {req.url} {res.statusCode} - {responseTime}ms',
-        hideObject: true,
-      },
-    },
+    level: process.env.LOG_LEVEL ?? 'info',
+    transport:
+      process.env.NODE_ENV === 'production'
+        ? undefined
+        : {
+            target: 'pino-pretty',
+            options: {
+              colorize: true,
+              translateTime: 'HH:MM:ss',
+              ignore: 'pid,hostname',
+              messageFormat:
+                '{req.method} {req.url} {res.statusCode} - {responseTime}ms',
+              hideObject: true,
+            },
+          },
   }),
 );
 
-// Логування часу
-app.use((req, res, next) => {
-  console.log(`Time: ${new Date().toLocaleString()}`);
-  console.log(req.body);
-  next();
-});
-
-// Кореневий маршрут
 app.get('/', (req, res) => {
   res.status(200).json({ message: 'Hello, World!' });
 });
 
-// Маршрут для тестування middleware помилки
-app.get('/test-error', (req, res) => {
-  // Штучна помилка для прикладу
-  throw new Error('Something went wrong');
+app.get('/notes', (req, res) => {
+  res.status(200).json({ message: 'Retrieved all notes' });
 });
 
-// Middleware 404 (після всіх маршрутів)
+app.get('/notes/:noteId', (req, res) => {
+  res.status(200).json({
+    message: `Retrieved note with ID: ${req.params.noteId}`,
+  });
+});
+
+app.get('/test-error', () => {
+  throw new Error('Simulated server error');
+});
+
 app.use((req, res) => {
   res.status(404).json({ message: 'Route not found' });
 });
 
-// Middleware для обробки помилок (останнє)
 app.use((err, req, res, next) => {
-  console.error(err);
-
-  const isProd = process.env.NODE_ENV === 'production';
+  if (res.headersSent) {
+    return next(err);
+  }
 
   res.status(500).json({
-    message: isProd
-      ? 'Something went wrong. Please try again later.'
-      : err.message,
+    message: err.message || 'Something went wrong',
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+export function startServer(port = PORT) {
+  return app.listen(port, () => {
+    console.log(`Server is running on port ${port}`);
+  });
+}
+
+const isMainModule =
+  typeof process.argv[1] === 'string' &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isMainModule && process.env.NODE_ENV !== 'test') {
+  startServer(PORT);
+}
+
+export default app;
